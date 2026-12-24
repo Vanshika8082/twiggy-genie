@@ -18,7 +18,7 @@
     "@fastify/helmet": "^13.2.1",
     "@fastify/jwt": "^10.2.10",
     "@prisma/adapter-pg": "^7.10.1",
-    "@prisma/client": "^7.10.1",
+    "@prisma/client": "^6.19.3",
     "bcryptjs": "^3.0.3",
     "dotenv": "^18.0.10",
     "fastify": "^5.12.10",
@@ -28,7 +28,7 @@
   },
   "devDependencies": {
     "@types/node": "^26.6.12",
-    "prisma": "^8.0.1",
+    "prisma": "^6.19.3",
     "tsx": "^4.23.16",
     "typescript": "^7.1.2",
     "vitest": "^5.1.2"
