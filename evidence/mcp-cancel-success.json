@@ -1,0 +1,12 @@
+{
+    "result":  {
+                   "content":  [
+                                   {
+                                       "type":  "text",
+                                       "text":  "{\n  \"success\": true,\n  \"message\": \"Order cancelled successfully\",\n  \"orderId\": \"cmy397nde00055agwwi14rxx9\",\n  \"status\": \"CANCELLED\"\n}"
+                                   }
+                               ]
+               },
+    "jsonrpc":  "2.0",
+    "id":  23
+}

@@ -1,3 +1,4 @@
+
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import { prisma } from "../db.js";
@@ -8,7 +9,11 @@ const AddToCartSchema = z.object({
   quantity: z.number().int().min(1).max(20).default(1),
 });
 
+const normalizeAllergen = (value: string) =>
+  value.toLowerCase().replace(/s$/, "").replace(/[\s-]+/g, "_");
+
 export async function cartRoutes(app: FastifyInstance) {
+  // Add an item to the authenticated user's cart
   app.post("/api/cart/items", async (request, reply) => {
     try {
       await request.jwtVerify();
@@ -17,19 +22,14 @@ export async function cartRoutes(app: FastifyInstance) {
       const parsed = AddToCartSchema.safeParse(request.body);
 
       if (!parsed.success) {
-        return reply.code(400).send({
-          error: "Invalid cart item",
-        });
+        return reply.code(400).send({ error: "Invalid cart item" });
       }
 
       const { dishId, quantity } = parsed.data;
-
       const dish = dishes.find((item) => item.id === dishId);
 
       if (!dish) {
-        return reply.code(404).send({
-          error: "Dish not found",
-        });
+        return reply.code(404).send({ error: "Dish not found" });
       }
 
       const restaurant = restaurants.find(
@@ -47,7 +47,7 @@ export async function cartRoutes(app: FastifyInstance) {
         include: { profile: true },
       });
 
-      if (!user || !user.profile) {
+      if (!user?.profile) {
         return reply.code(404).send({
           error: "User profile not found",
         });
@@ -55,10 +55,7 @@ export async function cartRoutes(app: FastifyInstance) {
 
       const profile = user.profile;
 
-      if (
-        profile.diet === "VEG" &&
-        dish.veg_type !== "veg"
-      ) {
+      if (profile.diet === "VEG" && dish.veg_type !== "veg") {
         return reply.code(403).send({
           error: "Your vegetarian profile cannot order this dish",
         });
@@ -89,38 +86,48 @@ export async function cartRoutes(app: FastifyInstance) {
       }
 
       const blockedAllergens = new Set(
-        profile.allergens.map((item) => item.toLowerCase())
+        profile.allergens.map(normalizeAllergen)
       );
 
-      const dishAllergens = dish.allergens.map(
-        (item) => item.toLowerCase()
-      );
+      const dishAllergens = dish.allergens.map(normalizeAllergen);
 
-      if (
-        dishAllergens.some((item) => blockedAllergens.has(item))
-      ) {
+      if (dishAllergens.some((item) => blockedAllergens.has(item))) {
         return reply.code(403).send({
           error: "This dish contains a restricted allergen",
         });
       }
 
       const cart = await prisma.cart.upsert({
-        where: {
-          id: `cart-${userId}`,
-        },
-        create: {
-          id: `cart-${userId}`,
-          userId,
-        },
+        where: { id: `cart-${userId}` },
+        create: { id: `cart-${userId}`, userId },
         update: {},
       });
 
+      const existingItems = await prisma.cartItem.findMany({
+        where: { cartId: cart.id },
+      });
+
+      const containsDifferentRestaurant = existingItems.some((item) => {
+        const existingDish = dishes.find(
+          (candidate) => candidate.id === item.dishId
+        );
+
+        return (
+          !existingDish ||
+          existingDish.restaurant_id !== dish.restaurant_id
+        );
+      });
+
+      if (containsDifferentRestaurant) {
+        return reply.code(409).send({
+          error:
+            "Your cart already contains items from another restaurant. Clear your cart before ordering from this restaurant.",
+        });
+      }
+
       const item = await prisma.cartItem.upsert({
         where: {
-          cartId_dishId: {
-            cartId: cart.id,
-            dishId,
-          },
+          cartId_dishId: { cartId: cart.id, dishId },
         },
         create: {
           cartId: cart.id,
@@ -129,11 +136,13 @@ export async function cartRoutes(app: FastifyInstance) {
           unitPrice: dish.price,
         },
         update: {
-          quantity: {
-            increment: quantity,
-          },
+          quantity: { increment: quantity },
           unitPrice: dish.price,
         },
+      });
+
+      await prisma.orderConfirmation.deleteMany({
+        where: { userId, usedAt: null },
       });
 
       return reply.code(201).send({
@@ -143,32 +152,55 @@ export async function cartRoutes(app: FastifyInstance) {
       });
     } catch (error) {
       request.log.error(error);
-
       return reply.code(401).send({
         error: "Unable to add item to cart",
       });
     }
   });
 
+  // View the authenticated user's cart
   app.get("/api/cart", async (request, reply) => {
     try {
       await request.jwtVerify();
 
       const userId = request.user.sub;
 
-      const cart = await prisma.cart.findFirst({
-        where: { userId },
+      const cart = await prisma.cart.findUnique({
+        where: { id: `cart-${userId}` },
         include: { items: true },
       });
 
+      return reply.send({ success: true, cart });
+    } catch (error) {
+      request.log.error(error);
+      return reply.code(401).send({ error: "Unauthorized" });
+    }
+  });
+
+  // Clear only the authenticated user's cart
+  app.delete("/api/cart", async (request, reply) => {
+    try {
+      await request.jwtVerify();
+
+      const userId = request.user.sub;
+      const cartId = `cart-${userId}`;
+
+      await prisma.$transaction([
+        prisma.cartItem.deleteMany({
+          where: { cartId },
+        }),
+        prisma.orderConfirmation.deleteMany({
+          where: { userId, usedAt: null },
+        }),
+      ]);
+
       return reply.send({
         success: true,
-        cart,
+        message: "Cart cleared successfully",
       });
-    } catch {
-      return reply.code(401).send({
-        error: "Unauthorized",
-      });
+    } catch (error) {
+      request.log.error(error);
+      return reply.code(401).send({ error: "Unable to clear cart" });
     }
   });
 }
