@@ -8,7 +8,7 @@ import type { FastifyReply } from "fastify";
 import { registerTwiggyTools } from "./tools.js";
 
 const app = Fastify({ logger: true });
-const PORT = Number(process.env.MCP_PORT ?? 4001);
+const PORT = Number(process.env.PORT ?? process.env.MCP_PORT ?? 4001);
 
 // Create a fresh MCP server and transport for every HTTP request.
 // Stateless transports cannot be reused across requests.
